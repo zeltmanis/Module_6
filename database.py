@@ -84,8 +84,8 @@ def summarize_db(db_name="simulation_results.db"):
     conn.close()
 
     # Round for readability
-    df["avg_profit"] = df["avg_profit"].round(2)  # 2 decimals for money
-    df["avg_users"] = df["avg_users"].round(0).astype(int)
+    df["avg_profit"] = df["avg_profit"].round(0).astype(int)   # whole numbers
+    df["avg_users"]  = df["avg_users"].round(0).astype(int)
 
     print("\n--- Historical DB Summary ---")
     print(df.to_string(index=False))

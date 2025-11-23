@@ -1,101 +1,106 @@
-import sys
 from config import Config
-from simulation import Simulation
-from models import (
-    FlatMonthly,
-    YearlySubscription,
-    PremiumMonthly,
-    PremiumYearlySubscription,
+from user_simulator import generate_users
+from analyzer import evaluate_plans
+from visualization import (
+    plot_usage_histogram,
+    plot_plan_comparison,
+    plot_price_curves,
 )
-from visualization import plot_combined, plot_price_results
-from price_optimizer import test_price_range
-from database import save_to_db, summarize_db
+from price_optimizer import evaluate_price_grid_all_plans
+import csv
+
+
+def save_summary_to_csv(results, filename="plan_summary.csv"):
+    """Save a clean, readable CSV with formatted numbers."""
+
+    fieldnames = [
+        "Plan",
+        "Total Revenue",
+        "Total Profit",
+        "Avg Revenue/User",
+        "Avg Profit/User",
+        "Revenue Variance",
+        "Profit Variance",
+        "Price/GB Mean",
+        "Price/GB StdDev",
+    ]
+
+    with open(filename, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(fieldnames)
+
+        for plan_name, r in results.items():
+            writer.writerow([
+                plan_name,
+                f"{r['total_revenue']:,.2f}",
+                f"{r['total_profit']:,.2f}",
+                f"{r['avg_revenue']:.2f}",
+                f"{r['avg_profit']:.2f}",
+                f"{r['revenue_variance']:.2f}",
+                f"{r['profit_variance']:.2f}",
+                f"{r['price_per_gb_mean']:.2f}",
+                f"{r['price_per_gb_std']:.2f}",
+            ])
+
+    print(f"Readable summary saved to {filename}")
 
 
 def main():
-    # -------------------------------------
-    # Load JSON configuration
-    # -------------------------------------
-    if len(sys.argv) > 1:
-        config_path = sys.argv[1]
-    else:
-        config_path = "config.json"
-
-    cfg = Config(config_path)
+    # 1. Load config
+    cfg = Config("config.json")
     cfg.summary()
+    params = cfg.all()
 
-    # -------------------------------------
-    # 4 Subscription Plans
-    # -------------------------------------
-    models = {
-        "Standard Monthly": FlatMonthly(),
-        "Standard Yearly": YearlySubscription(),
-        "Premium Monthly": PremiumMonthly(),
-        "Premium Yearly": PremiumYearlySubscription(),
-    }
+    # 2. Generate users (usage in GB)
+    num_users = int(params["num_users"])
+    avg_usage = float(params["avg_usage"])
+    users = generate_users(num_users=num_users, avg_usage_gb=avg_usage)
 
-    results = {}
-    db_results = {}
+    # 3. Evaluate all 4 plans at their current prices
+    results = evaluate_plans(users, params)
 
-    print("\n=== SIMULATION RESULTS (Fixed Prices) ===")
-
-    for name, model in models.items():
-        sim = Simulation(cfg, model)
-        stats = sim.run_once()
-
-        results[name] = {
-            "profits": stats["profits"],
-            "users": stats["users"],
-        }
-
-        db_results[name] = stats
-
+    # 4. Print summary
+    print("\n=== PLAN SUMMARY (CURRENT PRICES) ===")
+    for name, r in results.items():
         print(f"\n{name}")
-        print(f"  Final Users: {stats['final_users']}")
-        print(f"  Final Month Profit: {stats['profits'][-1]:.2f}")
+        print(f"  Total Revenue:           {r['total_revenue']:.2f}")
+        print(f"  Total Profit:            {r['total_profit']:.2f}")
+        print(f"  Avg Revenue per User:    {r['avg_revenue']:.2f}")
+        print(f"  Avg Profit per User:     {r['avg_profit']:.2f}")
+        print(f"  Revenue Variance:        {r['revenue_variance']:.2f}")
+        print(f"  Profit Variance:         {r['profit_variance']:.2f}")
+        print(f"  Fairness (price/GB std): {r['price_per_gb_std']:.2f}")
 
-    print("-------------------------------")
+    print("\n---------------------------\n")
 
-    # -------------------------------------
-    # Combined Profit & Users Graph
-    # -------------------------------------
-    plot_combined(results, cfg.get("months"))
+    # 5. Save to CSV
+    save_summary_to_csv(results)
 
-    # -------------------------------------
-    # Save results -> Database
-    # -------------------------------------
-    save_to_db(db_results)
+    # 6. Visualize basic results
+    plot_usage_histogram(users)
+    plot_plan_comparison(results)
 
-    # -------------------------------------
-    # Historical summary from DB
-    # -------------------------------------
-    summarize_db()
+    # 7. PRICE OPTIMIZATION WITH ELASTICITY
+    print("\n=== PRICE OPTIMIZATION (WITH ELASTICITY) ===")
 
-    # -------------------------------------
-    # PRICE OPTIMIZATION
-    # -------------------------------------
-    print("\n\n=== PRICE OPTIMIZATION RESULTS ===")
+    base_users = num_users  # starting point for demand curve
+    all_price_results = evaluate_price_grid_all_plans(params, base_users=base_users)
 
-    price_tests = {
-        "Standard Monthly": ("monthly_price", [60, 70, 80, 90, 100, 120]),
-        "Standard Yearly": ("monthly_price", [60, 70, 80, 90, 100, 120]),
-        "Premium Monthly": ("premium_monthly_price", [100, 110, 120, 130, 140]),
-        "Premium Yearly": ("premium_monthly_price", [100, 110, 120, 130, 140]),
-    }
+    for plan_name, res in all_price_results.items():
+        best_profit = res["best_profit"]
+        best_users = res["best_users"]
+        grid = res["grid"]
+        base_price = res["base_price"]
 
-    for name, model in models.items():
-        price_key, price_values = price_tests[name]
+        print(f"\n{plan_name}")
+        print(f"  Base Price:              {base_price:.2f}")
+        print(f"  Best Price (Profit):     {best_profit['price']:.2f} "
+              f"-> Profit {best_profit['total_profit']:.2f}, Users {best_profit['users']}")
+        print(f"  Best Price (Users):      {best_users['price']:.2f} "
+              f"-> Users {best_users['users']}, Profit {best_users['total_profit']:.2f}")
 
-        best_profit, best_users, all_results = test_price_range(
-            model.__class__, cfg, price_key, price_values
-        )
-
-        print(f"\n{name}")
-        print(f"  Best Price (Profit): {best_profit['price']} -> Profit {best_profit['profit']:.2f}")
-        print(f"  Best Price (Users):  {best_users['price']} -> Users {best_users['users']}")
-
-        # Generate graphs
-        plot_price_results(name, all_results)
+        # Graphs: Profit vs Price & Users vs Price
+        plot_price_curves(plan_name, grid)
 
 
 if __name__ == "__main__":

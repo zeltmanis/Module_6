@@ -1,13 +1,11 @@
 import json
 import os
 
+
 class Config:
     """Loads simulation configuration strictly from JSON."""
 
-    def __init__(self, config_path=None):
-        if not config_path:
-            raise ValueError("No config file provided.")
-
+    def __init__(self, config_path: str):
         if not os.path.exists(config_path):
             raise FileNotFoundError(f"Config file not found: {config_path}")
 
@@ -16,8 +14,8 @@ class Config:
 
         print(f"Loaded config: {config_path}")
 
-    def get(self, key):
-        return self.params.get(key)
+    def get(self, key, default=None):
+        return self.params.get(key, default)
 
     def all(self):
         return self.params
