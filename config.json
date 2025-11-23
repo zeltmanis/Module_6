@@ -11,5 +11,10 @@
 
   "price_per_unit": 3,
 
-  "price_elasticity": 1.0
+  "price_elasticity": 1.0,
+
+  "standard_included_gb": 10,
+  "premium_included_gb": 25,
+  "standard_overage_price": 2.0,
+  "premium_overage_price": 1.5
 }
